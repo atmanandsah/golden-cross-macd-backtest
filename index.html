@@ -78,7 +78,12 @@ td.sym:hover{text-decoration:underline}
 th:first-child,td:first-child{position:sticky;left:0;background:#fff;z-index:1}
 th:first-child{background:#eef0f3;z-index:2}
 /* mobile-only pieces, hidden on desktop */
-#tcards,#tmore,.msort,.fab,.pback,.touchtip{display:none}
+#tcards,.msort,.fab,.pback,.touchtip{display:none}
+.pager{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#555}
+.pager .pnav{display:flex;gap:6px;align-items:center}
+.pager .btn{padding:6px 12px}
+.pager .btn:disabled{opacity:.4;cursor:default}
+.pager select{padding:6px 8px;border:1px solid #c9ced6;border-radius:6px;font-size:13px;background:#fff}
 @media(max-width:700px){.deskonly{display:none}}
 .tc{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#fff}
 .tc-h{display:flex;align-items:center;gap:8px}
@@ -112,7 +117,10 @@ th:first-child{background:#eef0f3;z-index:2}
  .seg{display:flex;flex-wrap:wrap}
  .tw{display:none}
  #tcards{display:block}
- #tmore{display:block;text-align:center;color:#888;font-size:13px;padding:12px}
+ .pager{flex-direction:column;align-items:stretch;gap:10px}
+ .pager .pnav{justify-content:space-between}
+ .pager .pnav .btn{flex:1;padding:10px 0}
+ .pager .psize{display:flex;justify-content:space-between;align-items:center}
  .msort{display:flex}
  .touchtip{display:block}
  .fab{display:block;position:fixed;right:14px;bottom:18px;z-index:25;background:var(--blue);color:#fff;border:0;border-radius:24px;padding:12px 18px;font-size:14px;font-weight:600;box-shadow:0 4px 14px #0004;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -170,7 +178,13 @@ th:first-child{background:#eef0f3;z-index:2}
   <option value="exit_date">Exit date</option><option value="symbol">Symbol</option></select>
   <button class="btn" id="mdir">↑ Asc</button></div>
  <div class="tw"><table id="t"></table></div>
- <div id="tcards"></div><div id="tmore">Loading more…</div>
+ <div id="tcards"></div>
+ <div class="pager">
+  <div class="psize"><span id="prange"></span> &nbsp; <label>Rows per page <select id="psize"><option>50</option><option>100</option><option>200</option></select></label></div>
+  <div class="pnav"><button class="btn" id="pfirst" title="First page">«</button><button class="btn" id="pprev">‹ Prev</button>
+   <span id="pnum" style="white-space:nowrap;padding:0 6px"></span>
+   <button class="btn" id="pnext">Next ›</button><button class="btn" id="plast" title="Last page">»</button></div>
+ </div>
 </div>
 <button class="fab" id="fab">⚙ Filters</button>
 </div>
@@ -204,7 +218,7 @@ const binOf=g=>BINS.findIndex(b=>g>=b.lo&&g<b.hi);
 
 // ---------- state ----------
 const F={from:MIN,to:MAX,sym:'',gain:null,reason:null,open:false};
-let sortI=I.entry_date,asc=true,renderTok=0;
+let sortI=I.entry_date,asc=true,page=0,pageSize=50;
 const SYMS=[...new Set(ROWS.map(r=>r[I.symbol]))].sort();
 const NAMES=Object.fromEntries(ROWS.map(r=>[r[I.symbol],r[I.name]]));
 document.getElementById('syms').innerHTML=SYMS.map(s=>`<option value="${esc(s)}">${esc(NAMES[s])}</option>`).join('');
@@ -316,7 +330,7 @@ function update(){
  // insights
  document.getElementById('ins').innerHTML=insights(closed,g,w,l,top);
 
- renderChips();renderTable(rows);
+ renderChips();page=0;renderTable(rows);
  document.getElementById('dtext').textContent=`${F.from}  ~  ${F.to}`;
 }
 
@@ -389,13 +403,18 @@ function renderTable(base){
  const rows=[...filt].sort((a,b)=>{const x=a[sortI],y=b[sortI];const n=typeof x==='number'||(x!==''&&y!==''&&!isNaN(x)&&!isNaN(y)&&!/^\d{4}-/.test(String(x)));
   const r=n?(+x||0)-(+y||0):String(x).localeCompare(String(y));return asc?r:-r});
  document.getElementById('msel').value=COLS[sortI];document.getElementById('mdir').textContent=asc?'↑ Asc':'↓ Desc';
- if(MOB){renderCards(rows);document.getElementById('t').innerHTML=''}else{renderCards([]);
+ const pages=Math.max(1,Math.ceil(rows.length/pageSize));page=Math.max(0,Math.min(page,pages-1));
+ const pr=rows.slice(page*pageSize,(page+1)*pageSize);
+ const q=id=>document.getElementById(id);
+ q('prange').textContent=rows.length?`${page*pageSize+1}–${page*pageSize+pr.length} of ${rows.length}`:'';
+ q('pnum').textContent=`Page ${page+1} of ${pages}`;
+ q('pfirst').disabled=q('pprev').disabled=page===0;q('pnext').disabled=q('plast').disabled=page>=pages-1;
+ q('psize').value=String(pageSize);
+ if(MOB){document.getElementById('tcards').innerHTML=pr.map(cardHtml).join('');document.getElementById('t').innerHTML=''}else{document.getElementById('tcards').innerHTML='';
  const t=document.getElementById('t');
  t.innerHTML='<thead><tr>'+COLS.map((c,i)=>`<th data-i="${i}">${c}${i===sortI?(asc?' ▲':' ▼'):''}</th>`).join('')+'</tr></thead><tbody></tbody>';
- t.querySelectorAll('th').forEach(h=>h.onclick=()=>{const i=+h.dataset.i;asc=i===sortI?!asc:true;sortI=i;renderTable(baseRows())});
- const tb=t.querySelector('tbody'),tok=++renderTok,CH=400;
- let i=0;(function chunk(){if(tok!==renderTok)return;
-  tb.insertAdjacentHTML('beforeend',rows.slice(i,i+CH).map(rowHtml).join(''));i+=CH;if(i<rows.length)requestAnimationFrame(chunk)})();
+ t.querySelectorAll('th').forEach(h=>h.onclick=()=>{const i=+h.dataset.i;asc=i===sortI?!asc:true;sortI=i;page=0;renderTable(baseRows())});
+ t.querySelector('tbody').innerHTML=pr.map(rowHtml).join('');
  }
  let info;
  if(rows.length){
@@ -406,7 +425,7 @@ function renderTable(base){
 }
 t_click_init();
 function t_click_init(){document.getElementById('t').addEventListener('click',e=>{const td=e.target.closest('td.sym');if(td)setSym(td.textContent)})}
-// mobile trade cards, loaded 60 at a time as you scroll
+// mobile trade cards
 const daysTo=(a,b)=>Math.round((toD(b)-toD(a))/864e5);
 function cardHtml(r){
  const g=r[I.pct_gain],open=r[I.status]==='OPEN';
@@ -421,16 +440,16 @@ function cardHtml(r){
  <details><summary>Indicators & golden cross</summary><div style="margin-top:6px">Golden cross: ${r[I.golden_cross_date]}</div>
  <div class="tc-ind"><b></b><b>Entry</b><b>${open?'Last':'Exit'}</b>${ind}</div></details></div>`;
 }
-let cardRows=[],cardI=0;
-function renderCards(rows){cardRows=rows;cardI=0;document.getElementById('tcards').innerHTML='';moreCards()}
-function moreCards(){
- document.getElementById('tcards').insertAdjacentHTML('beforeend',cardRows.slice(cardI,cardI+60).map(cardHtml).join(''));cardI+=60;
- document.getElementById('tmore').textContent=cardI<cardRows.length?`Showing ${cardI} of ${cardRows.length}. Scroll for more…`:(cardRows.length?`All ${cardRows.length} shown`:'');
-}
-new IntersectionObserver(es=>{if(es[0].isIntersecting&&cardI<cardRows.length)moreCards()},{rootMargin:'800px'}).observe(document.getElementById('tmore'));
+// pagination controls
+const goPage=n=>{page=n;renderTable(baseRows());document.getElementById('tcard').scrollIntoView({block:'start'})};
+document.getElementById('pfirst').onclick=()=>goPage(0);
+document.getElementById('pprev').onclick=()=>goPage(page-1);
+document.getElementById('pnext').onclick=()=>goPage(page+1);
+document.getElementById('plast').onclick=()=>goPage(1e9);
+document.getElementById('psize').onchange=e=>{pageSize=+e.target.value;goPage(0)};
 document.getElementById('tcards').addEventListener('click',e=>{const s=e.target.closest('.sym');if(s)setSym(s.textContent)});
-document.getElementById('msel').onchange=e=>{sortI=I[e.target.value];asc=!['pct_gain','hold_days','entry_date','exit_date'].includes(e.target.value)||e.target.value==='entry_date';renderTable(baseRows())};
-document.getElementById('mdir').onclick=()=>{asc=!asc;renderTable(baseRows())};
+document.getElementById('msel').onchange=e=>{sortI=I[e.target.value];asc=!['pct_gain','hold_days','entry_date','exit_date'].includes(e.target.value)||e.target.value==='entry_date';page=0;renderTable(baseRows())};
+document.getElementById('mdir').onclick=()=>{asc=!asc;page=0;renderTable(baseRows())};
 // floating "Filters" button on mobile
 const fab=document.getElementById('fab');
 addEventListener('scroll',()=>{const n=[F.from!==MIN||F.to!==MAX,F.sym,F.gain,F.reason,F.open].filter(Boolean).length;
